@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Perhekalenteri">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Perhekalenteri</title>
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--txt:#111;--mut:#8e8e93;--line:#e5e5ea;--acc:#007aff}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--txt:#fff;--line:#38383a}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--txt);
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+ min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+header h1{font-size:22px;margin:0;text-transform:capitalize}
+button{font:inherit;border:0;background:none;color:var(--acc);cursor:pointer}
+.nav button{font-size:24px;padding:4px 12px}
+.filters{display:flex;gap:8px;padding:0 16px 8px;overflow-x:auto}
+.chip{padding:6px 12px;border-radius:16px;background:var(--card);color:var(--txt);font-size:14px;border:2px solid transparent;white-space:nowrap}
+.chip.off{opacity:.4}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;padding:0 8px}
+.dow{text-align:center;font-size:12px;color:var(--mut);padding:4px 0}
+.day{background:var(--card);min-height:58px;padding:3px;border-radius:6px;overflow:hidden}
+.day.other{opacity:.35}
+.day.sel{outline:2px solid var(--acc)}
+.day .n{font-size:13px;text-align:center;width:22px;height:22px;line-height:22px;margin:0 auto 2px;border-radius:50%}
+.day.today .n{background:var(--acc);color:#fff}
+.dots{display:flex;flex-wrap:wrap;gap:2px;justify-content:center}
+.dot{width:7px;height:7px;border-radius:50%}
+.list{padding:12px 16px 90px;flex:1}
+.list h2{font-size:16px;margin:0 0 8px;text-transform:capitalize}
+.ev{display:flex;gap:10px;background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:8px;align-items:center}
+.bar{width:5px;align-self:stretch;border-radius:3px}
+.ev .t{flex:1}.ev .s{font-size:13px;color:var(--mut)}
+.empty{color:var(--mut);text-align:center;padding:20px}
+.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;
+ background:var(--acc);color:#fff;font-size:32px;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+dialog{border:0;border-radius:16px;padding:16px;width:min(92vw,420px);background:var(--card);color:var(--txt)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select{width:100%;font:inherit;font-size:16px;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.who{display:flex;flex-wrap:wrap;gap:6px}
+.who .chip{border-color:var(--line)}.who .chip.on{color:#fff}
+.btns{display:flex;justify-content:space-between;margin-top:16px}
+.del{color:#ff3b30}
+</style>
+</head>
+<body>
+<header>
+  <div class="nav"><button id="prev">‹</button></div>
+  <h1 id="title"></h1>
+  <div class="nav"><button id="today" style="font-size:15px">Tänään</button><button id="next">›</button></div>
+</header>
+<div class="filters" id="filters"></div>
+<div class="grid" id="dows"></div>
+<div class="grid" id="grid"></div>
+<div class="list" id="list"></div>
+<button class="fab" id="add" aria-label="Lisää">+</button>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <label>Otsikko</label><input id="f-title" required>
+    <label>Keneltä (tyhjä = koko perhe)</label><div class="who" id="f-who"></div>
+    <div class="row">
+      <div><label>Päivä</label><input type="date" id="f-date" required></div>
+      <div><label>Kellonaika</label><input type="time" id="f-time"></div>
+    </div>
+    <label>Toistuu</label>
+    <select id="f-rep"><option value="">Ei toistu</option><option value="d">Päivittäin</option><option value="w">Viikoittain</option><option value="m">Kuukausittain</option><option value="y">Vuosittain</option></select>
+    <div class="btns">
+      <button type="button" class="del" id="f-del">Poista</button>
+      <button type="button" id="f-cancel">Peruuta</button>
+      <button type="submit" style="font-weight:600">Tallenna</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const PEOPLE=[{id:'teppo',name:'Teppo',c:'#007aff'},{id:'maria',name:'Maria',c:'#ff2d92'},{id:'saimi',name:'Saimi',c:'#34c759'},{id:'elmo',name:'Elmo',c:'#ff9500'}];
+const ALLC='#8e8e93';
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let events=JSON.parse(localStorage.getItem('events')||'[]');
+let hidden=new Set(JSON.parse(localStorage.getItem('hidden')||'[]'));
+let view=new Date();view.setDate(1);
+let sel=key(new Date());
+let editing=null;
+const save=()=>localStorage.setItem('events',JSON.stringify(events));
+const person=id=>PEOPLE.find(p=>p.id===id);
+
+function occurs(e,ds){
+  if(ds<e.date)return false;
+  if(ds===e.date)return true;
+  const a=parse(e.date),b=parse(ds);
+  switch(e.rep){
+    case'd':return true;
+    case'w':return a.getDay()===b.getDay();
+    case'm':return a.getDate()===b.getDate();
+    case'y':return a.getDate()===b.getDate()&&a.getMonth()===b.getMonth();
+  }return false;
+}
+const visible=e=>e.who.length===0||e.who.some(w=>!hidden.has(w));
+const forDay=ds=>events.filter(e=>occurs(e,ds)&&visible(e)).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+const color=e=>e.who.length===1?person(e.who[0]).c:ALLC;
+
+function render(){
+  $('title').textContent=view.toLocaleDateString('fi-FI',{month:'long',year:'numeric'});
+  $('dows').innerHTML=['Ma','Ti','Ke','To','Pe','La','Su'].map(d=>`<div class="dow">${d}</div>`).join('');
+  $('filters').innerHTML=PEOPLE.map(p=>`<button class="chip ${hidden.has(p.id)?'off':''}" data-p="${p.id}" style="border-color:${p.c}">${p.name}</button>`).join('');
+  const off=(view.getDay()+6)%7;
+  const start=new Date(view);start.setDate(1-off);
+  const today=key(new Date());
+  let h='';
+  for(let i=0;i<42;i++){
+    const d=new Date(start);d.setDate(start.getDate()+i);
+    if(i>=35&&d.getMonth()!==view.getMonth())break;
+    const ds=key(d);
+    const dots=forDay(ds).slice(0,6).map(e=>`<span class="dot" style="background:${color(e)}"></span>`).join('');
+    h+=`<div class="day ${d.getMonth()!==view.getMonth()?'other':''} ${ds===today?'today':''} ${ds===sel?'sel':''}" data-d="${ds}"><div class="n">${d.getDate()}</div><div class="dots">${dots}</div></div>`;
+  }
+  $('grid').innerHTML=h;
+  const evs=forDay(sel);
+  $('list').innerHTML=`<h2>${parse(sel).toLocaleDateString('fi-FI',{weekday:'long',day:'numeric',month:'long'})}</h2>`+
+    (evs.length?evs.map(e=>`<div class="ev" data-id="${e.id}"><div class="bar" style="background:${color(e)}"></div><div class="t"><div>${esc(e.title)}</div><div class="s">${[e.time,e.who.length?e.who.map(w=>person(w).name).join(', '):'Koko perhe',e.rep?'↻':''].filter(Boolean).join(' · ')}</div></div></div>`).join(''):'<div class="empty">Ei tapahtumia</div>');
+}
+
+function openDlg(e){
+  editing=e||null;
+  $('f-title').value=e?e.title:'';
+  $('f-date').value=e?e.date:sel;
+  $('f-time').value=e?e.time||'':'';
+  $('f-rep').value=e?e.rep||'':'';
+  $('f-del').style.display=e?'':'none';
+  const who=new Set(e?e.who:[]);
+  $('f-who').innerHTML=PEOPLE.map(p=>`<button type="button" class="chip ${who.has(p.id)?'on':''}" data-p="${p.id}" style="${who.has(p.id)?'background:'+p.c+';':''}border-color:${p.c}">${p.name}</button>`).join('');
+  $('dlg').showModal();
+}
+$('f-who').onclick=ev=>{
+  const b=ev.target.closest('.chip');if(!b)return;
+  b.classList.toggle('on');
+  b.style.background=b.classList.contains('on')?person(b.dataset.p).c:'';
+};
+$('form').onsubmit=()=>{
+  const who=[...document.querySelectorAll('#f-who .on')].map(b=>b.dataset.p);
+  const data={title:$('f-title').value.trim(),date:$('f-date').value,time:$('f-time').value,rep:$('f-rep').value,who};
+  if(editing)Object.assign(editing,data);else events.push({id:Date.now().toString(36),...data});
+  save();sel=data.date;view=parse(sel);view.setDate(1);render();
+};
+$('f-cancel').onclick=()=>$('dlg').close();
+$('f-del').onclick=()=>{events=events.filter(e=>e!==editing);save();$('dlg').close();render()};
+$('add').onclick=()=>openDlg();
+$('prev').onclick=()=>{view.setMonth(view.getMonth()-1);render()};
+$('next').onclick=()=>{view.setMonth(view.getMonth()+1);render()};
+$('today').onclick=()=>{view=new Date();view.setDate(1);sel=key(new Date());render()};
+$('grid').onclick=e=>{const d=e.target.closest('.day');if(d){sel=d.dataset.d;render()}};
+$('list').onclick=e=>{const d=e.target.closest('.ev');if(d)openDlg(events.find(x=>x.id===d.dataset.id))};
+$('filters').onclick=e=>{
+  const b=e.target.closest('.chip');if(!b)return;
+  hidden.has(b.dataset.p)?hidden.delete(b.dataset.p):hidden.add(b.dataset.p);
+  localStorage.setItem('hidden',JSON.stringify([...hidden]));render();
+};
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
